@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/mull_ui.dart';
 import '../widgets/update_ui.dart';
 import '../ytdlp.dart';
+import 'diagnostik_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -45,7 +46,31 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const _Jarak(),
                 const LabelBagian('Pemutar'),
-                const _Kartu(children: [_BarisNotifikasi()]),
+                _Kartu(
+                  children: [
+                    const _BarisNotifikasi(),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const KotakIkon(ikon: Icons.battery_saver_rounded, nada: NadaIkon.peach, ukuran: 38),
+                      title: const Text('Jalan di latar belakang'),
+                      subtitle: const Text(
+                        'Kalau musik atau notifikasi hilang saat layar mati, set baterai Mull ke "Tanpa batasan".',
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: context.mull.textSubtle),
+                      onTap: () => YtDlp.openBatterySettings(),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const KotakIkon(ikon: Icons.bug_report_rounded, nada: NadaIkon.lavender, ukuran: 38),
+                      title: const Text('Diagnostik pemutar dan log'),
+                      subtitle: const Text('Cek kenapa notifikasi nggak muncul, tes notifikasi, dan simpan log error.'),
+                      trailing: Icon(Icons.chevron_right_rounded, color: context.mull.textSubtle),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const DiagnostikScreen()),
+                      ),
+                    ),
+                  ],
+                ),
                 const _Jarak(),
                 const LabelBagian('Unduhan'),
                 _Kartu(
@@ -101,7 +126,7 @@ class SettingsScreen extends StatelessWidget {
                       leading: const KotakIkon(ikon: Icons.system_update_rounded, nada: NadaIkon.aksen, ukuran: 38),
                       title: const Text('Cek update'),
                       subtitle: FutureBuilder<String>(
-                        future: UpdateService.instance.versiApp(),
+                        future: UpdateService.instance.versiLengkap(),
                         builder: (context, snap) => Text(
                           snap.hasData ? 'Mull Music App ${snap.data}' : 'Mull Music App',
                         ),
@@ -114,6 +139,14 @@ class SettingsScreen extends StatelessWidget {
                       onChanged: (v) => s.cekUpdate = v,
                       title: const Text('Cek update otomatis'),
                       subtitle: const Text('Paling sering sekali sehari, waktu app dibuka.'),
+                    ),
+                    SwitchListTile(
+                      value: s.ikutUji,
+                      onChanged: (v) => s.ikutUji = v,
+                      title: const Text('Ikut build uji'),
+                      subtitle: const Text(
+                        'Update ke build percobaan (uji-N) dari GitHub, bukan cuma rilis resmi. Dibandingkan lewat nomor build di bawah.',
+                      ),
                     ),
                     const Divider(indent: 16, endIndent: 16),
                     const ListTile(

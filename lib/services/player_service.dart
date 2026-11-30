@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../models/track.dart';
+import '../ytdlp.dart';
+import 'innertube.dart';
+import 'log_service.dart';
+import 'playlist_service.dart';
 import 'recent_service.dart';
 import 'ytdlp_service.dart';
 
@@ -15,7 +21,12 @@ import 'ytdlp_service.dart';
 /// lagu butuh URL stream baru dari yt-dlp, dan URL itu baru diambil pas
 /// lagunya mau diputar. Lagu berikutnya disiapkan di latar belakang.
 class MullAudioHandler extends BaseAudioHandler with SeekHandler {
-  MullAudioHandler._();
+  MullAudioHandler._() {
+    // Status hati di notifikasi harus ikut berubah waktu Disukai berubah.
+    PlaylistService.instance.addListener(() {
+      if (_p != null && _index >= 0) _siarkan();
+    });
+  }
   static final instance = MullAudioHandler._();
 
   final _yt = YtDlpService.instance;
@@ -120,23 +131,39 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
         p.seek(Duration.zero);
         return;
       }
-      skipToNext();
+      _lanjutOtomatis();
     });
   }
 
+  String _stateTerakhir = '';
+  int _probeKali = 0;
+
   void _siarkan({bool memuat = false, bool mati = false}) {
+    final ringkas = 'playing=${_p?.playing} proses=${_p?.processingState.name} memuat=$memuat mati=$mati';
+    if (ringkas != _stateTerakhir) {
+      _stateTerakhir = ringkas;
+      LogService.instance.catat('state', ringkas);
+    }
     final p = _p;
     final main = p?.playing ?? false;
+    final lagu = current;
+    final suka = lagu != null && PlaylistService.instance.disukaiLagu(lagu);
 
     playbackState.add(PlaybackState(
       controls: [
+        // Susunan di kartu media Android 13+: [custom 1] prev play next [custom 2].
+        MediaControl.custom(androidIcon: 'drawable/ic_notif_logo', label: 'Mull Music', name: 'buka'),
         MediaControl.skipToPrevious,
         if (main) MediaControl.pause else MediaControl.play,
         MediaControl.skipToNext,
-        MediaControl.stop,
+        MediaControl.custom(
+          androidIcon: suka ? 'drawable/ic_notif_heart_filled' : 'drawable/ic_notif_heart',
+          label: suka ? 'Batal suka' : 'Suka',
+          name: 'suka',
+        ),
       ],
       systemActions: const {MediaAction.seek},
-      androidCompactActionIndices: const [0, 1, 2],
+      androidCompactActionIndices: const [1, 2, 3],
       processingState: mati
           ? AudioProcessingState.error
           : memuat
@@ -159,14 +186,73 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     ));
   }
 
-  MediaItem _item(Track t) => MediaItem(
-        id: t.id,
-        title: t.title,
-        artist: t.artist,
-        duration: t.duration,
-        artUri: t.thumbUrl == null ? null : Uri.tryParse(t.thumbUrl!),
-        extras: {'url': t.resolvableUrl},
-      );
+  MediaItem _item(Track t) {
+    final url = _urlSampul(t);
+    return MediaItem(
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      duration: t.duration,
+      // Kalau sampul sudah diunduh sendiri, pakai berkasnya (cepat, dan nggak
+      // bergantung pada pengunduh gambar bawaan audio_service).
+      artUri: _sampulLokal[t.id] ?? (url == null ? null : Uri.tryParse(url)),
+      extras: {'url': t.resolvableUrl},
+    );
+  }
+
+  /// Sampul lagu: gambar dari hasil pencarian, atau gambar bawaan YouTube
+  /// (16:9 tanpa pita hitam) kalau lagunya dari YouTube tapi nggak punya sampul.
+  String? _urlSampul(Track t) {
+    final u = t.thumbUrl;
+    if (u != null && u.isNotEmpty) return u;
+    if (t.localPath == null && Innertube.bisaDipakai(t.id)) {
+      return 'https://i.ytimg.com/vi/${t.id}/mqdefault.jpg';
+    }
+    return null;
+  }
+
+  final _sampulLokal = <String, Uri>{};
+
+  /// Unduh sampul ke berkas, lalu kirim ulang ke notifikasi sebagai file://.
+  void _pasangSampulLokal(Track t, int aku) {
+    final url = _urlSampul(t);
+    if (url == null || url.startsWith('file:') || url.startsWith('content:')) return;
+    if (_sampulLokal.containsKey(t.id)) return;
+    _unduhSampul(url, t.id).then((uri) {
+      if (uri == null) return;
+      _sampulLokal[t.id] = uri;
+      if (aku == _token) {
+        mediaItem.add(_item(t).copyWith(duration: mediaItem.value?.duration ?? t.duration));
+      }
+    });
+  }
+
+  Future<Uri?> _unduhSampul(String url, String id) async {
+    try {
+      final dir = Directory('${(await getTemporaryDirectory()).path}/sampul');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final nama = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final f = File('${dir.path}/$nama.jpg');
+      if (!await f.exists() || await f.length() < 500) {
+        final klien = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+        try {
+          final req = await klien.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 6));
+          final res = await req.close().timeout(const Duration(seconds: 8));
+          if (res.statusCode != 200) {
+            await res.drain<void>();
+            throw Exception('HTTP ${res.statusCode}');
+          }
+          await f.writeAsBytes(await consolidateHttpClientResponseBytes(res));
+        } finally {
+          klien.close(force: true);
+        }
+      }
+      return f.uri;
+    } catch (e) {
+      LogService.instance.catat('sampul', 'gagal unduh sampul ($url): $e');
+      return null;
+    }
+  }
 
   /// Putar satu lagu, antrean diisi lagu itu saja.
   Future<void> putarSatu(Track t) => putar([t], 0);
@@ -270,6 +356,30 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     _siarkan();
   }
 
+  /// 4 detik setelah lagu mulai, tanya sistem apakah layanan pemutar jalan dan
+  /// notifikasinya terpasang, lalu tulis ke log. Cuma 3 kali per sesi.
+  void _periksaNotifikasi(int aku) {
+    if (_probeKali >= 3) return;
+    _probeKali++;
+    Future<void>.delayed(const Duration(seconds: 4), () async {
+      if (aku != _token) return;
+      try {
+        final d = await YtDlp.diagNotifikasi();
+        LogService.instance.catat(
+          'notif',
+          'playing=${_p?.playing} layananJalan=${d['layananJalan']} notifAktif=${d['notifAktif']} '
+              'notifikasi=${d['notifikasi']} saluran=${d['saluran']}',
+        );
+        // Log sistem pada saat ini (buffer Android pendek, nanti keburu terhapus).
+        final lc = (await YtDlp.getLogcat()).split('\n');
+        final ekor = lc.length > 40 ? lc.sublist(lc.length - 40) : lc;
+        LogService.instance.catat('logcat', ekor.join('\n'));
+      } catch (e) {
+        LogService.instance.catat('notif', 'diagnostik gagal: $e');
+      }
+    });
+  }
+
   /// Pindah ke posisi tertentu di [_urut].
   Future<void> _putarPosisi(int pos) async {
     if (pos < 0 || pos >= _urut.length) return;
@@ -284,6 +394,7 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     final t = _antrean[i];
 
     mediaItem.add(_item(t));
+    _pasangSampulLokal(t, aku);
     galat.value = null;
     _siarkan(memuat: true);
 
@@ -314,8 +425,10 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
       unawaited(_player.play().catchError((Object e) {
         if (aku != _token) return;
         galat.value = e.toString().replaceFirst('Exception: ', '');
+        LogService.instance.catat('play', 'play() gagal: $e');
         _siarkan(mati: true);
       }));
+      _periksaNotifikasi(aku);
       // Dicatat setelah sumbernya berhasil dimuat, supaya lagu yang gagal
       // diputar nggak ikut masuk "Baru diputar".
       RecentService.instance.catat(t).ignore();
@@ -354,16 +467,63 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     await _player.seek(position);
   }
 
+  /// Urutan putar sekarang (sudah termasuk acak), buat layar antrean.
+  List<Track> get urutanPutar => [for (final i in _urut) _antrean[i]];
+
+  /// Posisi lagu yang sedang diputar di [urutanPutar] (-1 kalau belum ada).
+  int get posisiSekarang => _pos;
+
+  /// Loncat ke lagu di posisi [pos] pada [urutanPutar].
+  Future<void> lompatKe(int pos) async {
+    if (pos < 0 || pos >= _urut.length) return;
+    await _putarPosisi(pos);
+  }
+
+  /// Suka atau batal suka lagu yang sedang diputar.
+  Future<bool> sukaiSekarang() async {
+    final t = current;
+    if (t == null) return false;
+    return PlaylistService.instance.toggleSuka(t);
+  }
+
   @override
-  Future<void> skipToNext() async {
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    switch (name) {
+      case 'suka':
+        await sukaiSekarang();
+        return null;
+      case 'buka':
+        try {
+          await YtDlp.bukaApp();
+        } catch (_) {
+          // Beberapa ROM melarang membuka app dari latar; abaikan saja.
+        }
+        return null;
+    }
+    return super.customAction(name, extras);
+  }
+
+  /// Lagu habis sendiri: ulang-satu memutar lagu yang sama lagi.
+  Future<void> _lanjutOtomatis() async {
     if (_ulang == AudioServiceRepeatMode.one) {
       await seek(Duration.zero);
       await play();
       return;
     }
+    await _keBerikutnya();
+  }
+
+  /// Tombol Berikutnya (app maupun notifikasi) selalu pindah lagu, juga saat
+  /// mode ulang-satu menyala (dulu malah memutar lagu yang sama).
+  @override
+  Future<void> skipToNext() => _keBerikutnya();
+
+  Future<void> _keBerikutnya() async {
+    final ulangSemua =
+        _ulang == AudioServiceRepeatMode.all || _ulang == AudioServiceRepeatMode.one;
     if (_pos + 1 < _urut.length) {
       await _putarPosisi(_pos + 1);
-    } else if (_ulang == AudioServiceRepeatMode.all && _urut.isNotEmpty) {
+    } else if (ulangSemua && _urut.isNotEmpty) {
       await _putarPosisi(0);
     } else {
       await stop();
@@ -411,12 +571,18 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
 
 /// Dipanggil sekali dari `main()`.
 Future<void> initAudio() async {
+  // audio_service menelan semua error dari sisi Android (mis. gagal membuat
+  // notifikasi) dan cuma menaruhnya di stream ini. Tanpa pendengar, error itu
+  // nggak pernah kelihatan. Sekarang dicatat ke log.
+  AudioService.asyncError.listen(
+    (e) => LogService.instance.catat('audio_service', 'ERROR dari sisi Android: $e'),
+  );
   await AudioService.init(
     builder: () => MullAudioHandler.instance,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.mulya.mullmusic.audio',
       androidNotificationChannelName: 'Pemutar Mull',
-      androidNotificationIcon: 'drawable/ic_stat_mull',
+      androidNotificationIcon: 'drawable/ic_notif_logo',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
     ),
