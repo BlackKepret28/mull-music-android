@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/track.dart';
 import '../ytdlp.dart';
 import 'library_service.dart';
+import 'log_service.dart';
 import 'ytdlp_service.dart';
 
 enum StatusUnduhan { antre, jalan, selesai, gagal, dibatalkan }
@@ -134,6 +135,7 @@ class DownloadService extends ChangeNotifier {
   }
 
   Future<void> _kerjakan(Unduhan u) async {
+    LogService.instance.catat('unduh', 'mulai ${u.id} "${u.track.title}" video=${u.video}');
     u
       ..status = StatusUnduhan.jalan
       ..progress = -1;
@@ -162,8 +164,10 @@ class DownloadService extends ChangeNotifier {
         ..ukuran = (f['size'] as num?)?.toInt();
 
       // Berkas baru sudah masuk MediaStore, jadi Pustaka perlu dibaca ulang.
+      LogService.instance.catat('unduh', 'selesai "${u.track.title}" -> ${f['name']} (${f['size']} byte)');
       LibraryService.instance.muat().ignore();
     } catch (e) {
+      LogService.instance.catat('unduh', 'GAGAL "${u.track.title}": $e');
       // Dibatalkan pengguna bukan kegagalan.
       if (u.status == StatusUnduhan.dibatalkan) return;
       u

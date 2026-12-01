@@ -200,6 +200,33 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
+  /// Kirim lagu ke sesi media (notifikasi, layar kunci) dan catat apa yang
+  /// dikirim, terutama alamat sampulnya.
+  void _kirimItem(Track t, String sebab, {Duration? durasi}) {
+    final item = _item(t);
+    LogService.instance.catat('item', '$sebab id=${t.id} "${t.title}" sampul=${_ringkasUri(item.artUri)}');
+    mediaItem.add(durasi == null ? item : item.copyWith(duration: durasi));
+  }
+
+  static String _ringkasUri(Uri? u) {
+    if (u == null) return 'TIDAK ADA';
+    final p = u.path.length > 34 ? '...${u.path.substring(u.path.length - 34)}' : u.path;
+    return '${u.scheme}://${u.host}$p';
+  }
+
+  /// Keadaan sampul lagu yang sedang tampil, buat layar Diagnostik.
+  Future<String> infoSampul() async {
+    final item = mediaItem.value;
+    if (item == null) return 'tidak ada lagu';
+    final uri = item.artUri;
+    final b = StringBuffer('artUri=${_ringkasUri(uri)}');
+    if (uri != null && uri.scheme == 'file') {
+      final f = File.fromUri(uri);
+      b.write(' berkas=${await f.exists() ? '${await f.length()} byte' : 'TIDAK ADA'}');
+    }
+    return b.toString();
+  }
+
   /// Sampul lagu: gambar dari hasil pencarian, atau gambar bawaan YouTube
   /// (16:9 tanpa pita hitam) kalau lagunya dari YouTube tapi nggak punya sampul.
   String? _urlSampul(Track t) {
@@ -218,11 +245,13 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     final url = _urlSampul(t);
     if (url == null || url.startsWith('file:') || url.startsWith('content:')) return;
     if (_sampulLokal.containsKey(t.id)) return;
+    LogService.instance.catat('sampul', 'mulai ($url)');
     _unduhSampul(url, t.id).then((uri) {
       if (uri == null) return;
+      LogService.instance.catat('sampul', 'siap, dikirim ke notifikasi: $uri (lagu masih sama: ${aku == _token})');
       _sampulLokal[t.id] = uri;
       if (aku == _token) {
-        mediaItem.add(_item(t).copyWith(duration: mediaItem.value?.duration ?? t.duration));
+        _kirimItem(t, 'sampul-lokal', durasi: mediaItem.value?.duration ?? t.duration);
       }
     });
   }
@@ -247,6 +276,7 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
           klien.close(force: true);
         }
       }
+      LogService.instance.catat('sampul', 'berkas ${await f.length()} byte di ${f.path}');
       return f.uri;
     } catch (e) {
       LogService.instance.catat('sampul', 'gagal unduh sampul ($url): $e');
@@ -282,6 +312,7 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Putar daftar lagu mulai dari indeks [mulai] (indeks di [daftar]).
   Future<void> putar(List<Track> daftar, int mulai) async {
+    LogService.instance.catat('antrean', 'putar ${daftar.length} lagu, mulai dari #$mulai');
     if (daftar.isEmpty) return;
     _antrean
       ..clear()
@@ -393,7 +424,11 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     final aku = ++_token;
     final t = _antrean[i];
 
-    mediaItem.add(_item(t));
+    LogService.instance.catat(
+      'putar',
+      'muat #$i id=${t.id} "${t.title}" lokal=${t.localPath != null} thumbUrl=${t.thumbUrl != null} (token $aku)',
+    );
+    _kirimItem(t, 'muat');
     _pasangSampulLokal(t, aku);
     galat.value = null;
     _siarkan(memuat: true);
@@ -405,17 +440,25 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
       if (lokal != null) {
         await _player.setAudioSource(AudioSource.uri(Uri.parse(lokal)));
       } else {
+        final mulaiUrl = DateTime.now();
         final url = await _yt.streamUrl(t);
+        final lamaUrl = DateTime.now().difference(mulaiUrl).inMilliseconds;
         // Pengguna keburu ganti lagu: buang hasil ini.
-        if (aku != _token) return;
+        if (aku != _token) {
+          LogService.instance.catat('putar', 'URL siap ($lamaUrl ms) tapi lagu sudah diganti, dibuang (${t.id})');
+          return;
+        }
+        LogService.instance.catat('putar', 'URL siap dalam $lamaUrl ms (${t.id})');
+        final mulaiMuat = DateTime.now();
         await _player.setUrl(url, headers: _yt.headerUntuk(url));
+        LogService.instance.catat('putar', 'setUrl selesai ${DateTime.now().difference(mulaiMuat).inMilliseconds} ms');
       }
       if (aku != _token) return;
 
       // Durasi dari yt-dlp kadang kosong; pakai yang dibaca pemutar.
       final durasi = _player.duration;
       if (durasi != null && t.duration == null) {
-        mediaItem.add(_item(t).copyWith(duration: durasi));
+        _kirimItem(t, 'durasi', durasi: durasi);
       }
 
       // JANGAN di-await: Future play() baru selesai saat lagunya habis atau
@@ -433,7 +476,8 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
       // diputar nggak ikut masuk "Baru diputar".
       RecentService.instance.catat(t).ignore();
       _siapkanBerikutnya();
-    } catch (e) {
+    } catch (e, st) {
+      LogService.instance.galat('putar', 'gagal memuat "${t.title}" (${t.id}): $e', st);
       if (aku != _token) return;
       galat.value = e.toString().replaceFirst('Exception: ', '');
       _siarkan(mati: true);
@@ -454,16 +498,19 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    LogService.instance.catat('kontrol', 'play');
     await _player.play();
   }
 
   @override
   Future<void> pause() async {
+    LogService.instance.catat('kontrol', 'pause');
     await _player.pause();
   }
 
   @override
   Future<void> seek(Duration position) async {
+    LogService.instance.catat('kontrol', 'seek');
     await _player.seek(position);
   }
 
@@ -494,9 +541,12 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
         return null;
       case 'buka':
         try {
-          await YtDlp.bukaApp();
-        } catch (_) {
-          // Beberapa ROM melarang membuka app dari latar; abaikan saja.
+          final r = await YtDlp.bukaApp();
+          // Android 10+ melarang service di latar membuka layar. Kalau nggak
+          // kebuka, ini bukan bug: ketuk kartu notifikasinya.
+          LogService.instance.catat('notif', 'tombol logo ditekan, bukaApp -> $r');
+        } catch (e) {
+          LogService.instance.catat('notif', 'tombol logo gagal: $e');
         }
         return null;
     }
@@ -519,6 +569,7 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToNext() => _keBerikutnya();
 
   Future<void> _keBerikutnya() async {
+    LogService.instance.catat('kontrol', 'berikutnya (pos $_pos dari ${_urut.length})');
     final ulangSemua =
         _ulang == AudioServiceRepeatMode.all || _ulang == AudioServiceRepeatMode.one;
     if (_pos + 1 < _urut.length) {
@@ -532,6 +583,7 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    LogService.instance.catat('kontrol', 'sebelumnya');
     // Kebiasaan umum: kalau sudah lewat 5 detik, balik ke awal lagu dulu.
     if (_p != null && _p!.position > const Duration(seconds: 5)) {
       await seek(Duration.zero);
@@ -549,12 +601,14 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
   /// [index] di sini indeks antrean yang dilihat pengguna, bukan urutan putar.
   @override
   Future<void> skipToQueueItem(int index) async {
+    LogService.instance.catat('kontrol', 'lompat ke $index');
     final pos = _urut.indexOf(index);
     if (pos >= 0) await _putarPosisi(pos);
   }
 
   @override
   Future<void> stop() async {
+    LogService.instance.catat('kontrol', 'stop');
     _token++;
     await _p?.stop();
     _pos = -1;

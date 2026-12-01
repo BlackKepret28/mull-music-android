@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'log_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -79,6 +81,7 @@ class AkunService extends ChangeNotifier {
   }
 
   Future<void> muat() async {
+    LogService.instance.catat('akun', 'muat()');
     try {
       final isi = await rootBundle.loadString('assets/cloud/config.json');
       final j = jsonDecode(isi);
@@ -146,6 +149,7 @@ class AkunService extends ChangeNotifier {
 
   /// Login Google lewat browser. Batal / ditinggal 3 menit = gagal.
   Future<void> masukGoogle() async {
+    LogService.instance.catat('akun', 'masukGoogle dimulai (aktif=$aktif)');
     if (!aktif) throw const AkunGagal('Login belum diaktifkan di versi ini.');
     if (_sibuk) return;
     _set(sibuk: true);
@@ -248,6 +252,7 @@ div{max-width:320px;padding:24px;text-align:center}h1{font-size:20px;margin:0 0 
 <p>${ok ? 'Kembali ke Mull Music. Tab ini boleh ditutup.' : 'Tutup tab ini, lalu coba lagi dari Mull Music.'}</p></div></body></html>''';
 
   Future<void> keluar() async {
+    LogService.instance.catat('akun', 'keluar');
     _tunda?.cancel();
     _state = {};
     _idToken = null;
@@ -470,6 +475,7 @@ div{max-width:320px;padding:24px;text-align:center}h1{font-size:20px;margin:0 0 
   /// diubah yang menang (sama dengan versi Windows).
   Future<void> sinkron({bool diam = false}) async {
     if (!aktif || !masuk) return;
+    LogService.instance.catat('akun', 'sinkron (diam=$diam)');
     if (_lagiSinkron) {
       _ulangi = true;
       return;

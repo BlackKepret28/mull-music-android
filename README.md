@@ -51,11 +51,25 @@ radio otomatis.
 
 ## Pasang
 
-Belum ada rilis resmi. Buat sekarang APK-nya harus dibangun sendiri (lihat
-bagian berikutnya).
+Unduh APK dari halaman **Releases** repo ini (pilih berkas `app-arm64-v8a-release.apk`
+buat hampir semua HP Android modern), lalu buka berkasnya. Android akan minta
+izin "Pasang app tidak dikenal" buat browser atau pengelola berkas yang kamu
+pakai. Kalau Google Play Protect menampilkan peringatan karena app ini nggak
+datang dari Play Store, pilih "Tetap pasang". Berkasnya ditandatangani kunci
+yang sama di setiap rilis, jadi update berikutnya bisa menimpa yang lama.
 
 Butuh Android 10 (API 29) atau lebih baru. Kalau mau notifikasi pemutarnya
 muncul, izinkan notifikasi waktu aplikasi memintanya.
+
+### Catatan soal verifikasi developer Google
+
+Google mulai mewajibkan verifikasi developer di Brasil, Indonesia, Singapura,
+dan Thailand sejak 30 September 2026, awalnya buat app yang dipasang dari
+toko-toko resmi. Menurut dokumentasi Google, APK yang dipasang langsung belum
+dicek di tahap pertama ini, dan cakupannya diperluas ke seluruh dunia mulai
+2027. Kalau nanti pemasangan langsung ikut diblokir, ada akun "limited
+distribution" gratis untuk pelajar dan hobiis (maksimal 20 perangkat, tanpa
+KTP). Detail terbaru ada di https://developer.android.com/developer-verification.
 
 ## Membangun sendiri
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/track.dart';
+import '../services/log_service.dart';
 import '../services/riwayat_cari.dart';
 import '../services/saran_cari.dart';
 import '../services/ytdlp_service.dart';
@@ -85,6 +86,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _submit(String raw) async {
     final q = raw.trim();
     if (q.isEmpty || _cari) return;
+    LogService.instance.catat('cari', '"$q" (tautan=${YtDlpService.isUrl(q)})');
 
     FocusScope.of(context).unfocus();
     if (!YtDlpService.isUrl(q)) RiwayatCari.instance.catat(q);
@@ -101,6 +103,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     try {
       final hasil = await _service.search(q);
+      LogService.instance.catat('cari', '"$q" -> ${hasil.length} hasil');
       if (!mounted) return;
       setState(() {
         _hasil = hasil;
@@ -112,6 +115,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _service.prefetch(t, boleYtDlp: false);
       }
     } catch (e) {
+      LogService.instance.catat('cari', '"$q" GAGAL: $e');
       if (!mounted) return;
       setState(() {
         _galat = e.toString().replaceFirst('Exception: ', '');

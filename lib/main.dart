@@ -1,28 +1,60 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'app.dart';
+import 'services/laporan_service.dart';
 import 'services/log_service.dart';
 import 'services/player_service.dart';
 import 'services/ytdlp_service.dart';
 import 'settings.dart';
 
+/// Mencatat perubahan keadaan app (latar/depan) dan tekanan memori. Dua hal
+/// ini sering jadi petunjuk kenapa pemutar atau notifikasi tiba-tiba hilang.
+class _PengamatSiklus with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    LogService.instance.catat('siklus', state.name);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    LogService.instance.catat('memori', 'sistem melaporkan tekanan memori');
+  }
+}
+
 Future<void> main() async {
+  // Semua error yang lolos DAN semua print() (termasuk dari paket pihak
+  // ketiga, mis. "Error loading artUri" milik audio_service) masuk ke log.
+  await runZonedGuarded<Future<void>>(
+    _mulai,
+    (e, s) => LogService.instance.galat('zona', e, s),
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, baris) {
+        parent.print(zone, baris);
+        LogService.instance.catat('print', baris);
+      },
+    ),
+  );
+}
+
+Future<void> _mulai() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Semua error Dart yang lolos dicatat ke berkas log (Pengaturan > Pemutar
-  // > Diagnostik), jadi bisa dibaca walau app sempat crash.
   await LogService.instance.mulai();
   FlutterError.onError = (d) {
     LogService.instance.catat('flutter', d.exceptionAsString());
     FlutterError.presentError(d);
   };
   PlatformDispatcher.instance.onError = (e, s) {
-    LogService.instance.catat('error', '$e\n$s');
+    LogService.instance.galat('error', e, s);
     return true;
   };
+  WidgetsBinding.instance.addObserver(_PengamatSiklus());
+  // Versi, perangkat, izin, dan alasan proses sebelumnya berhenti.
+  await LaporanService.catatAwal();
 
   // Panasin shader kaca duluan. Tanpa ini, panel bawah sempat kedip polos
   // di frame-frame pertama.
@@ -42,7 +74,7 @@ Future<void> main() async {
   try {
     await initAudio();
   } catch (e, s) {
-    LogService.instance.catat('init', 'initAudio GAGAL: $e\n$s');
+    LogService.instance.galat('init', e, s);
   }
 
   runApp(

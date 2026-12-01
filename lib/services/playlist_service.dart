@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/track.dart';
+import 'log_service.dart';
 
 /// Playlist buatan pengguna, disimpan lokal.
 class Playlist {
@@ -164,6 +165,7 @@ class PlaylistService extends ChangeNotifier {
   }
 
   Future<Playlist> buat(String nama) async {
+    LogService.instance.catat('playlist', 'buat "$nama"');
     final sekarang = DateTime.now();
     final p = Playlist(
       id: _idBaru(),
@@ -187,6 +189,7 @@ class PlaylistService extends ChangeNotifier {
   }
 
   Future<void> hapus(Playlist p) async {
+    LogService.instance.catat('playlist', 'hapus "${p.nama}" (${p.lagu.length} lagu)');
     _daftar.remove(p);
     _dihapus.add(p.id);
     notifyListeners();
@@ -224,6 +227,7 @@ class PlaylistService extends ChangeNotifier {
   }
 
   Future<int> tambahLagu(Playlist p, List<Track> lagu) async {
+    LogService.instance.catat('playlist', 'tambah ${lagu.length} lagu ke "${p.nama}"');
     final punya = p.lagu.map((t) => t.id).toSet();
     var ditambah = 0;
     for (final t in lagu) {
@@ -241,6 +245,7 @@ class PlaylistService extends ChangeNotifier {
   }
 
   Future<void> hapusLagu(Playlist p, Track t) async {
+    LogService.instance.catat('playlist', 'buang "${t.title}" dari "${p.nama}"');
     p.lagu.removeWhere((e) => e.id == t.id);
     p.diubah = DateTime.now();
     notifyListeners();

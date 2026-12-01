@@ -306,7 +306,34 @@ class MainActivity : AudioServiceActivity() {
                 mic.stop()
                 mapOf("ok" to true)
             }
-            "diagNotifikasi" -> {
+            "exitInfo" -> {
+            val daftar = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val am = getSystemService(android.app.ActivityManager::class.java)
+                val fmt = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US)
+                am.getHistoricalProcessExitReasons(packageName, 0, 6).map {
+                    val nama = when (it.reason) {
+                        android.app.ApplicationExitInfo.REASON_ANR -> "ANR (app macet)"
+                        android.app.ApplicationExitInfo.REASON_CRASH -> "CRASH (Java/Dart)"
+                        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH native"
+                        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "dibunuh sistem (memori habis)"
+                        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "dibunuh sistem (boros resource)"
+                        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "ditutup pengguna"
+                        android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "dihentikan paksa pengguna"
+                        android.app.ApplicationExitInfo.REASON_SIGNALED -> "dihentikan sinyal OS"
+                        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "keluar sendiri"
+                        android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "izin berubah"
+                        android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "gagal inisialisasi"
+                        android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "dependensi mati"
+                        else -> "lainnya (kode ${it.reason})"
+                    }
+                    "${fmt.format(java.util.Date(it.timestamp))} $nama status=${it.status} ${it.description ?: ""}".trim()
+                }
+            } else {
+                emptyList()
+            }
+            mapOf("daftar" to daftar)
+        }
+        "diagNotifikasi" -> {
             val nm = getSystemService(android.app.NotificationManager::class.java)
             val saluran = nm.notificationChannels.map { "${it.id} | ${it.name} | penting=${it.importance}" }
             val aktif = nm.activeNotifications.map {
@@ -399,11 +426,18 @@ class MainActivity : AudioServiceActivity() {
             mapOf("ok" to true)
         }
         "bukaApp" -> {
-            packageManager.getLaunchIntentForPackage(packageName)?.let {
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                startActivity(it)
+            try {
+                val intent = packageManager.getLaunchIntentForPackage(packageName)
+                if (intent == null) {
+                    mapOf("ok" to false, "error" to "intent peluncur tidak ketemu")
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    startActivity(intent)
+                    mapOf("ok" to true)
+                }
+            } catch (e: Exception) {
+                mapOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName))
             }
-            mapOf("ok" to true)
         }
         "openBatterySettings" -> {
             try {

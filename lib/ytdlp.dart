@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'services/log_service.dart';
+
 /// Progres unduhan dari sisi Kotlin (youtubedl-android).
 class YtDlpProgress {
   YtDlpProgress(this.id, this.progress, this.eta, this.line);
@@ -37,10 +39,23 @@ class YtDlp {
       })
       .asBroadcastStream();
 
+  /// Pemanggilan yang memang lama (unduh, init, update): jangan dicatat "lambat".
+  static const _lama = {'exec', 'downloadMedia', 'init', 'updateYtDlp', 'getInfo', 'download'};
+
   static Future<Map<String, dynamic>> _call(String name, [Map<String, dynamic>? args]) async {
-    final r = await _method.invokeMethod<dynamic>(name, args);
-    if (r is Map) return Map<String, dynamic>.from(r);
-    return {'value': r};
+    final mulai = DateTime.now();
+    try {
+      final r = await _method.invokeMethod<dynamic>(name, args);
+      final ms = DateTime.now().difference(mulai).inMilliseconds;
+      if (ms >= 4000 && !_lama.contains(name)) {
+        LogService.instance.catat('channel', '$name LAMBAT: $ms ms');
+      }
+      if (r is Map) return Map<String, dynamic>.from(r);
+      return {'value': r};
+    } catch (e) {
+      LogService.instance.catat('channel', '$name GAGAL: $e');
+      rethrow;
+    }
   }
 
   /// Siapkan Python + yt-dlp + ffmpeg. Kembalikan lama init (ms).
@@ -193,7 +208,12 @@ class YtDlp {
   static Future<void> openBatterySettings() => _call('openBatterySettings');
 
   /// Bawa app ke depan (dipakai tombol logo di notifikasi pemutar).
-  static Future<void> bukaApp() => _call('bukaApp');
+  static Future<Map<String, dynamic>> bukaApp() => _call('bukaApp');
+
+  /// Kenapa proses app ini berhenti di waktu-waktu sebelumnya (crash, macet,
+  /// dibunuh sistem karena memori). Android 11 ke atas, terbaru dulu.
+  static Future<List<String>> exitInfo() async =>
+      ((await _call('exitInfo'))['daftar'] as List?)?.map((e) => e.toString()).toList() ?? const [];
 
   /// Status notifikasi + layanan pemutar buat layar Diagnostik.
   static Future<Map<String, dynamic>> diagNotifikasi() => _call('diagNotifikasi');

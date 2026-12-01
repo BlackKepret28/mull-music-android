@@ -18,6 +18,9 @@ class DiagnostikScreen extends StatefulWidget {
 class _DiagnostikScreenState extends State<DiagnostikScreen> {
   Map<String, dynamic>? _diag;
   String? _galat;
+  String _sampul = '-';
+  String _log = '';
+  bool _hanyaError = false;
 
   @override
   void initState() {
@@ -28,6 +31,8 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
   Future<void> _muat() async {
     try {
       final d = await YtDlp.diagNotifikasi();
+      _sampul = await MullAudioHandler.instance.infoSampul();
+      _log = await LogService.instance.baca(maks: 40000);
       if (mounted) {
         setState(() {
           _diag = d;
@@ -58,6 +63,7 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
       'Layanan pemutar (AudioService) jalan: ${_ya(d['layananJalan'])}',
       'Status pemutar: playing=${p.playing}, proses=${p.processingState.name}',
       'Lagu di sesi media: ${lagu?.title ?? '-'}',
+      'Sampul: $_sampul',
       'Kanal notifikasi:\n    ${_daftar(d['saluran'])}',
       'Notifikasi aktif:\n    ${_daftar(d['notifikasi'])}',
     ];
@@ -80,6 +86,16 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
       return 'Layanan jalan tapi nggak ada notifikasi yang terpasang. Kemungkinan ditolak sistem (cek log sistem): ketuk Bagikan log.';
     }
     return 'Notifikasi pemutar ADA di sistem. Kalau belum kelihatan, cek kartu media di panel notifikasi atau layar kunci.';
+  }
+
+  /// 150 baris terakhir; "Error saja" menyisakan baris yang bermasalah.
+  String _tampilLog() {
+    var baris = _log.split('\n');
+    if (_hanyaError) {
+      baris = baris.where((l) => RegExp('ERROR|GAGAL|gagal|Exception|LAMBAT|CRASH|ANR|tekanan memori').hasMatch(l)).toList();
+    }
+    if (baris.length > 150) baris = baris.sublist(baris.length - 150);
+    return baris.isEmpty ? '(kosong)' : baris.join('\n');
   }
 
   Future<String> _laporan() async {
@@ -164,7 +180,30 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
               FilledButton.tonal(onPressed: _tesNotifikasi, child: const Text('Kirim notifikasi tes')),
               FilledButton(onPressed: _bagikan, child: const Text('Bagikan log')),
               OutlinedButton(onPressed: _salin, child: const Text('Salin log')),
+              TextButton(
+                onPressed: () async {
+                  await LogService.instance.hapus();
+                  await _muat();
+                },
+                child: const Text('Hapus log'),
+              ),
             ],
+          ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(child: Text('Log terbaru (paling bawah = paling baru)', style: tema.titleSmall)),
+              FilterChip(
+                label: const Text('Error saja'),
+                selected: _hanyaError,
+                onSelected: (v) => setState(() => _hanyaError = v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            _tampilLog(),
+            style: const TextStyle(fontSize: 11, height: 1.35, fontFamily: 'monospace'),
           ),
         ],
       ),

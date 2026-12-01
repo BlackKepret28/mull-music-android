@@ -12,6 +12,8 @@ import 'services/download_service.dart';
 import 'services/finder_service.dart';
 import 'services/import_service.dart';
 import 'services/player_service.dart';
+import 'services/akun_service.dart';
+import 'services/log_service.dart';
 import 'services/playlist_service.dart';
 import 'services/recent_service.dart';
 import 'services/update_service.dart';
@@ -59,6 +61,8 @@ class _AppShellState extends State<AppShell> {
     // `muat()` langsung memberi tahu pendengarnya.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PlaylistService.instance.muat();
+      // Akun (login Google + sinkron). Tanpa baris ini servisnya nggak pernah hidup.
+      AkunService.instance.muat();
       // Dua lagu teratas di "Baru diputar" paling mungkin diputar lagi:
       // siapkan URL-nya lewat jalur kilat (murah, tanpa Python).
       RecentService.instance.muat().then((_) {
@@ -178,7 +182,10 @@ class _AppShellState extends State<AppShell> {
                     height: _tinggiNav,
                     child: BottomNav(
                       index: _tab,
-                      onPilih: (i) => setState(() => _tab = i),
+                      onPilih: (i) {
+                        LogService.instance.catat('layar', 'tab $i');
+                        setState(() => _tab = i);
+                      },
                     ),
                   ),
                 ],
