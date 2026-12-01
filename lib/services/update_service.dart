@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ytdlp.dart';
+import 'log_service.dart';
 
 /// Info rilis terbaru di GitHub.
 class InfoRilis {
@@ -104,6 +105,7 @@ class UpdateService extends ChangeNotifier {
   bool get adaUpdate => _tahap == TahapUpdate.ada || _tahap == TahapUpdate.unduh || _tahap == TahapUpdate.siap;
 
   void _set(TahapUpdate t, [String? pesan]) {
+    LogService.instance.catat('update', '${t.name}${pesan == null ? '' : ': $pesan'}');
     _tahap = t;
     _pesan = pesan;
     notifyListeners();

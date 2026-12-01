@@ -26,9 +26,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   final _player = MullAudioHandler.instance;
   bool _lirik = false;
 
-  /// Halaman 0 = antrean (geser ke kanan), halaman 1 = pemutar.
-  final _halaman = PageController(initialPage: 1);
-  int _hal = 1;
+  /// Halaman 0 = pemutar, halaman 1 = antrean (ada di sisi kanan pemutar).
+  final _halaman = PageController();
+  int _hal = 0;
 
   @override
   void dispose() {
@@ -198,7 +198,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
             ),
             title: Text(
-              _hal == 0 ? 'Antrean' : (_lirik ? 'Lirik' : 'Sedang diputar'),
+              _hal == 1 ? 'Antrean' : (_lirik ? 'Lirik' : 'Sedang diputar'),
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
             centerTitle: true,
@@ -233,13 +233,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   child: MediaQuery.removePadding(
                     context: context,
                     removeTop: true,
-                    // Geser ke kanan = antrean, ke kiri = balik ke pemutar.
+                    // Antrean ada di sisi kanan pemutar.
                     child: PageView(
                       controller: _halaman,
                       onPageChanged: (i) => setState(() => _hal = i),
                       children: [
-                        _PanelAntrean(player: _player),
                         _Isi(player: _player, item: item, lirik: _lirik),
+                        _PanelAntrean(player: _player),
                       ],
                     ),
                   ),
@@ -654,7 +654,7 @@ class _PanelAntreanState extends State<_PanelAntrean> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
                 child: Text(
-                  '${lagu.length} lagu. Ketuk buat lompat, geser ke kiri buat balik ke pemutar.',
+                  '${lagu.length} lagu. Ketuk buat lompat, geser balik buat kembali ke pemutar.',
                   style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                 ),
               ),

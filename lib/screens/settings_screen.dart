@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../aksi.dart';
 import '../dev/spike_page.dart';
+import '../services/akun_service.dart';
+import '../services/log_service.dart';
 import '../services/update_service.dart';
 import '../services/ytdlp_service.dart';
 import '../settings.dart';
@@ -9,6 +12,7 @@ import '../widgets/mull_ui.dart';
 import '../widgets/update_ui.dart';
 import '../ytdlp.dart';
 import 'diagnostik_screen.dart';
+import 'feedback_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -33,6 +37,9 @@ class SettingsScreen extends StatelessWidget {
             isi: (context, padding) => ListView(
               padding: padding.copyWith(left: 16, right: 16),
               children: [
+                const LabelBagian('Akun'),
+                const _KartuAkun(),
+                const _Jarak(),
                 const LabelBagian('Tampilan'),
                 _Kartu(
                   children: [
@@ -119,6 +126,21 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
                 const _Jarak(),
+                const LabelBagian('Bantuan'),
+                _Kartu(
+                  children: [
+                    ListTile(
+                      leading: const KotakIkon(ikon: Icons.rate_review_rounded, nada: NadaIkon.mint, ukuran: 38),
+                      title: const Text('Kirim masukan'),
+                      subtitle: const Text('Lapor bug atau kasih saran. Info perangkat dan log bisa ikut terlampir.'),
+                      trailing: Icon(Icons.chevron_right_rounded, color: context.mull.textSubtle),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const FeedbackScreen()),
+                      ),
+                    ),
+                  ],
+                ),
+                const _Jarak(),
                 const LabelBagian('Tentang'),
                 _Kartu(
                   children: [
@@ -139,14 +161,6 @@ class SettingsScreen extends StatelessWidget {
                       onChanged: (v) => s.cekUpdate = v,
                       title: const Text('Cek update otomatis'),
                       subtitle: const Text('Paling sering sekali sehari, waktu app dibuka.'),
-                    ),
-                    SwitchListTile(
-                      value: s.ikutUji,
-                      onChanged: (v) => s.ikutUji = v,
-                      title: const Text('Ikut build uji'),
-                      subtitle: const Text(
-                        'Update ke build percobaan (uji-N) dari GitHub, bukan cuma rilis resmi. Dibandingkan lewat nomor build di bawah.',
-                      ),
                     ),
                     const Divider(indent: 16, endIndent: 16),
                     const ListTile(
@@ -321,6 +335,101 @@ class _BarisNotifikasiState extends State<_BarisNotifikasi> with WidgetsBindingO
       ),
       trailing: Icon(Icons.chevron_right_rounded, color: context.mull.textSubtle),
       onTap: _ketuk,
+    );
+  }
+}
+
+
+/// Login Google dan sinkron playlist. Servisnya sudah lengkap dari dulu, tapi
+/// baru sekarang ada layar yang memakainya.
+class _KartuAkun extends StatelessWidget {
+  const _KartuAkun();
+
+  static String _waktu(DateTime? t) {
+    if (t == null) return 'Belum pernah.';
+    String d(int n) => n.toString().padLeft(2, '0');
+    return 'Terakhir ${t.day}/${t.month} ${d(t.hour)}:${d(t.minute)}.';
+  }
+
+  Future<void> _jalankan(BuildContext context, Future<void> Function() kerja, {String? sukses}) async {
+    try {
+      await kerja();
+      if (sukses != null && context.mounted) kabari(context, sukses);
+    } on AkunGagal catch (e) {
+      LogService.instance.catat('akun', 'GAGAL: ${e.pesan}');
+      if (context.mounted) kabari(context, e.pesan);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final akun = AkunService.instance;
+    return ListenableBuilder(
+      listenable: akun,
+      builder: (context, _) {
+        final c = context.mull;
+
+        if (!akun.aktif) {
+          return const _Kartu(
+            children: [
+              ListTile(
+                leading: KotakIkon(ikon: Icons.cloud_off_rounded, nada: NadaIkon.peach, ukuran: 38),
+                title: Text('Akun belum aktif'),
+                subtitle: Text('Build ini dibuat tanpa konfigurasi akun, jadi login Google belum tersedia.'),
+              ),
+            ],
+          );
+        }
+
+        if (!akun.masuk) {
+          return _Kartu(
+            children: [
+              ListTile(
+                leading: const KotakIkon(ikon: Icons.account_circle_rounded, nada: NadaIkon.lavender, ukuran: 38),
+                title: const Text('Masuk dengan Google'),
+                subtitle: Text(
+                  akun.sibuk
+                      ? 'Menunggu login di browser...'
+                      : (akun.galat ?? 'Playlist dan lagu yang pernah dikenali ikut tersimpan di akun, dan bisa dipakai di laptop.'),
+                ),
+                trailing: akun.sibuk
+                    ? TextButton(onPressed: akun.batalMasuk, child: const Text('Batal'))
+                    : Icon(Icons.chevron_right_rounded, color: c.textSubtle),
+                onTap: akun.sibuk ? null : () => _jalankan(context, akun.masukGoogle, sukses: 'Berhasil masuk.'),
+              ),
+            ],
+          );
+        }
+
+        final nama = akun.nama ?? akun.email ?? 'Akun Google';
+        return _Kartu(
+          children: [
+            ListTile(
+              leading: CircleAvatar(
+                radius: 19,
+                backgroundImage: akun.foto == null ? null : NetworkImage(akun.foto!),
+                child: akun.foto == null ? Text(nama.isEmpty ? '?' : nama[0].toUpperCase()) : null,
+              ),
+              title: Text(nama),
+              subtitle: Text(akun.email ?? ''),
+            ),
+            const Divider(indent: 16, endIndent: 16),
+            ListTile(
+              leading: const KotakIkon(ikon: Icons.sync_rounded, nada: NadaIkon.mint, ukuran: 38),
+              title: const Text('Sinkron sekarang'),
+              subtitle: Text(akun.sibuk ? 'Menyinkronkan...' : _waktu(akun.terakhirSinkron)),
+              onTap: akun.sibuk ? null : () => _jalankan(context, akun.sinkron, sukses: 'Sinkron selesai.'),
+            ),
+            const Divider(indent: 16, endIndent: 16),
+            ListTile(
+              leading: Icon(Icons.logout_rounded, color: c.textMuted),
+              title: const Text('Keluar'),
+              subtitle: const Text('Playlist di HP ini tetap ada.'),
+              onTap: () => _jalankan(context, akun.keluar, sukses: 'Sudah keluar dari akun.'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
