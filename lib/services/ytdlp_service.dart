@@ -63,6 +63,11 @@ class YtDlpService extends ChangeNotifier {
   /// kemungkinan berubah: yt-dlp nggak perlu menunggu lagi.
   int _kilatGagalBeruntun = 0;
 
+  /// Percobaan yt-dlp "cepat" (klien android_vr + web_safari) yang gagal
+  /// berturut-turut. Di jaringan seluler yang kena cek bot YouTube dia gagal
+  /// terus dan membuang ~10 detik tiap lagu.
+  int _cepatGagalBeruntun = 0;
+
   void _set(EngineStatus s, {String langkah = '', String? error}) {
     _status = s;
     _langkah = langkah;
@@ -306,6 +311,7 @@ class YtDlpService extends ChangeNotifier {
     // Coba jalur cepat dulu, baru jalur QuickJS.
     Object? galatTerakhir;
     for (final cepat in [true, false]) {
+      if (cepat && _cepatGagalBeruntun >= 2) continue;
       try {
         final args = <String>[
           '-g',
@@ -329,6 +335,7 @@ class YtDlpService extends ChangeNotifier {
               '${err.isEmpty ? '' : ' err=${err.substring(err.length > 240 ? err.length - 240 : 0).replaceAll('\n', ' | ')}'}',
         );
         if (r['exitCode'] != 0) {
+          if (cepat) _cepatGagalBeruntun++;
           galatTerakhir = Exception((r['err'] as String?) ?? 'exit ${r['exitCode']}');
           continue;
         }
@@ -338,17 +345,58 @@ class YtDlpService extends ChangeNotifier {
             .where((l) => l.startsWith('http'))
             .toList();
         if (baris.isEmpty) {
+          if (cepat) _cepatGagalBeruntun++;
           galatTerakhir = Exception('yt-dlp nggak ngasih URL');
           continue;
         }
+        if (cepat) _cepatGagalBeruntun = 0;
         _cacheStream[kunci] = _UrlTersimpan(baris.first);
         return baris.first;
       } catch (e) {
+        if (cepat) _cepatGagalBeruntun++;
         galatTerakhir = e;
       }
     }
 
     throw Exception(pesanRamah(galatTerakhir ?? 'Gagal ambil URL'));
+  }
+
+  /// Ukur tiap klien YouTube: berapa lama dan berhasil atau nggak, lalu catat
+  /// ke log (tag `uji-klien`). Dipanggil dari Diagnostik buat memilih klien
+  /// yang paling cepat di jaringan ini. Bisa 2 sampai 4 menit.
+  Future<List<String>> ujiKlien(String videoId, {void Function(String)? kabar}) async {
+    await ensureReady();
+    final hasil = <String>[];
+    const klien = ['default', 'tv', 'web_embedded', 'mweb', 'web_safari', 'ios', 'android_vr'];
+    for (final k in klien) {
+      final mulai = DateTime.now();
+      String ringkas;
+      try {
+        final r = await YtDlp.exec([
+          '-g',
+          '-f',
+          'bestaudio[ext=m4a]/bestaudio/b',
+          '--no-playlist',
+          '--no-warnings',
+          '--socket-timeout',
+          '10',
+          if (k != 'default') ...['--extractor-args', 'youtube:player_client=$k'],
+          'https://www.youtube.com/watch?v=$videoId',
+        ]);
+        final ms = DateTime.now().difference(mulai).inMilliseconds;
+        final jumlah = ((r['out'] as String?) ?? '').split('\n').where((l) => l.trim().startsWith('http')).length;
+        ringkas = 'OK $ms ms, $jumlah URL';
+      } catch (e) {
+        final ms = DateTime.now().difference(mulai).inMilliseconds;
+        final baris = e.toString().split('\n').firstWhere((l) => l.contains('ERROR'), orElse: () => e.toString().split('\n').first);
+        ringkas = 'GAGAL $ms ms: ${baris.length > 160 ? baris.substring(0, 160) : baris}';
+      }
+      final teks = '$k -> $ringkas';
+      LogService.instance.catat('uji-klien', teks);
+      hasil.add(teks);
+      kabar?.call(teks);
+    }
+    return hasil;
   }
 
   /// Siapkan URL di latar belakang supaya lagu berikutnya nggak nunggu.

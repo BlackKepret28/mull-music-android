@@ -187,54 +187,52 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   MediaItem _item(Track t) {
-    final url = _urlSampul(t);
+    final awal = _urlSampulAwal(t);
+    final uri = _sampulLokal[t.id] ?? (awal == null ? null : Uri.tryParse(awal));
     return MediaItem(
       id: t.id,
       title: t.title,
       artist: t.artist,
       duration: t.duration,
-      // Kalau sampul sudah diunduh sendiri, pakai berkasnya (cepat, dan nggak
-      // bergantung pada pengunduh gambar bawaan audio_service).
-      artUri: _sampulLokal[t.id] ?? (url == null ? null : Uri.tryParse(url)),
-      extras: {'url': t.resolvableUrl},
+      artUri: uri,
+      extras: {
+        'url': t.resolvableUrl,
+        // Lagu yang sudah diunduh: alamat sampulnya adalah berkas lagunya
+        // sendiri (content://...). Tanpa kunci ini audio_service mencoba
+        // membaca berkas audionya sebagai GAMBAR: gagal, lalu LruCache.put(null)
+        // melempar NullPointerException (terlihat di log sebagai stack trace
+        // AudioService.j/k tiap lagu mulai). Dengan kunci ini yang dipakai
+        // ContentResolver.loadThumbnail, yaitu sampul yang tertanam di berkas.
+        if (uri != null && uri.scheme == 'content') 'loadThumbnailUri': 'true',
+      },
     );
   }
 
-  /// Kirim lagu ke sesi media (notifikasi, layar kunci) dan catat apa yang
-  /// dikirim, terutama alamat sampulnya.
-  void _kirimItem(Track t, String sebab, {Duration? durasi}) {
-    final item = _item(t);
-    LogService.instance.catat('item', '$sebab id=${t.id} "${t.title}" sampul=${_ringkasUri(item.artUri)}');
-    mediaItem.add(durasi == null ? item : item.copyWith(duration: durasi));
+  void _kirimItem(Track t, String alasan, {Duration? durasi}) {
+    final dasar = _item(t);
+    final item = durasi == null ? dasar : dasar.copyWith(duration: durasi);
+    mediaItem.add(item);
+    LogService.instance.catat(
+      'item',
+      '$alasan id=${item.id} artUri=${item.artUri} durasi=${item.duration}',
+    );
   }
 
-  static String _ringkasUri(Uri? u) {
-    if (u == null) return 'TIDAK ADA';
-    final p = u.path.length > 34 ? '...${u.path.substring(u.path.length - 34)}' : u.path;
-    return '${u.scheme}://${u.host}$p';
-  }
-
-  /// Keadaan sampul lagu yang sedang tampil, buat layar Diagnostik.
-  Future<String> infoSampul() async {
-    final item = mediaItem.value;
-    if (item == null) return 'tidak ada lagu';
-    final uri = item.artUri;
-    final b = StringBuffer('artUri=${_ringkasUri(uri)}');
-    if (uri != null && uri.scheme == 'file') {
-      final f = File.fromUri(uri);
-      b.write(' berkas=${await f.exists() ? '${await f.length()} byte' : 'TIDAK ADA'}');
-    }
-    return b.toString();
-  }
-
-  /// Sampul lagu: gambar dari hasil pencarian, atau gambar bawaan YouTube
-  /// (16:9 tanpa pita hitam) kalau lagunya dari YouTube tapi nggak punya sampul.
-  String? _urlSampul(Track t) {
+  /// Sampul awal: yang sudah ada di lagunya (alamat gambar atau content://),
+  /// atau gambar bawaan YouTube kalau lagunya punya id YouTube.
+  String? _urlSampulAwal(Track t) {
     final u = t.thumbUrl;
     if (u != null && u.isNotEmpty) return u;
-    if (t.localPath == null && Innertube.bisaDipakai(t.id)) {
-      return 'https://i.ytimg.com/vi/${t.id}/mqdefault.jpg';
-    }
+    return _urlSampulOnline(t);
+  }
+
+  /// Alamat gambar (https) yang bisa diunduh sendiri. Dipakai juga buat lagu
+  /// unduhan yang nggak punya sampul tertanam: sampulnya diambil dari YouTube
+  /// sekali, disimpan, lalu dipakai tanpa internet.
+  String? _urlSampulOnline(Track t) {
+    final u = t.thumbUrl;
+    if (u != null && (u.startsWith('http://') || u.startsWith('https://'))) return u;
+    if (Innertube.bisaDipakai(t.id)) return 'https://i.ytimg.com/vi/${t.id}/mqdefault.jpg';
     return null;
   }
 
@@ -242,8 +240,8 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Unduh sampul ke berkas, lalu kirim ulang ke notifikasi sebagai file://.
   void _pasangSampulLokal(Track t, int aku) {
-    final url = _urlSampul(t);
-    if (url == null || url.startsWith('file:') || url.startsWith('content:')) return;
+    final url = _urlSampulOnline(t);
+    if (url == null) return;
     if (_sampulLokal.containsKey(t.id)) return;
     LogService.instance.catat('sampul', 'mulai ($url)');
     _unduhSampul(url, t.id).then((uri) {

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/log_service.dart';
+import '../services/innertube.dart';
 import '../services/player_service.dart';
+import '../services/ytdlp_service.dart';
 import '../services/update_service.dart';
 import '../ytdlp.dart';
 
@@ -21,6 +23,7 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
   String _sampul = '-';
   String _log = '';
   bool _hanyaError = false;
+  bool _menguji = false;
 
   @override
   void initState() {
@@ -31,7 +34,7 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
   Future<void> _muat() async {
     try {
       final d = await YtDlp.diagNotifikasi();
-      _sampul = await MullAudioHandler.instance.infoSampul();
+      _sampul = MullAudioHandler.instance.mediaItem.value?.artUri?.toString() ?? '-';
       _log = await LogService.instance.baca(maks: 40000);
       if (mounted) {
         setState(() {
@@ -120,6 +123,22 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
     return s.length > 150000 ? s.substring(s.length - 150000) : s;
   }
 
+  /// Uji tiap klien YouTube. Hasilnya muncul di log (tag uji-klien).
+  Future<void> _ujiKlien() async {
+    final saatIni = MullAudioHandler.instance.current?.id;
+    final id = saatIni != null && Innertube.bisaDipakai(saatIni) ? saatIni : 'jNQXAC9IVRw';
+    setState(() => _menguji = true);
+    _info('Uji berjalan, bisa 2 sampai 4 menit. Biarkan layar ini terbuka.');
+    try {
+      await YtDlpService.instance.ujiKlien(id, kabar: (_) {
+        if (mounted) _muat();
+      });
+    } finally {
+      if (mounted) setState(() => _menguji = false);
+      await _muat();
+    }
+  }
+
   void _info(String pesan) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -180,6 +199,10 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
               FilledButton.tonal(onPressed: _tesNotifikasi, child: const Text('Kirim notifikasi tes')),
               FilledButton(onPressed: _bagikan, child: const Text('Bagikan log')),
               OutlinedButton(onPressed: _salin, child: const Text('Salin log')),
+              FilledButton.tonal(
+                onPressed: _menguji ? null : _ujiKlien,
+                child: Text(_menguji ? 'Menguji...' : 'Uji kecepatan YouTube'),
+              ),
               TextButton(
                 onPressed: () async {
                   await LogService.instance.hapus();

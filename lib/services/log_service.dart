@@ -21,6 +21,11 @@ class LogService {
   File? _berkas;
   int _tertulis = 0;
 
+  /// Antrean tulis. Tulisan ke berkas yang jalan bersamaan saling menimpa di
+  /// akhir berkas (terbukti di log HP: potongan baris, baris hilang), jadi
+  /// dikerjakan satu per satu.
+  Future<void> _antre = Future.value();
+
   Future<void> mulai() async {
     try {
       final dir = await getApplicationSupportDirectory();
@@ -42,7 +47,11 @@ class LogService {
     final f = _berkas;
     if (f != null && _tertulis < _batasSesi) {
       _tertulis += baris.length + 1;
-      f.writeAsString('$baris\n', mode: FileMode.append).ignore();
+      _antre = _antre.then<void>((_) async {
+        try {
+          await f.writeAsString('$baris\n', mode: FileMode.append);
+        } catch (_) {}
+      });
     }
   }
 
@@ -54,6 +63,7 @@ class LogService {
   /// Isi log: sisa sesi sebelumnya + sesi ini (dari berkas), atau memori
   /// kalau berkasnya nggak bisa dibaca. Dibatasi [maks] karakter terakhir.
   Future<String> baca({int maks = 80000}) async {
+    await _antre;
     try {
       final f = _berkas;
       if (f != null && await f.exists()) {
@@ -65,6 +75,7 @@ class LogService {
   }
 
   Future<void> hapus() async {
+    await _antre;
     _baris.clear();
     _tertulis = 0;
     try {

@@ -381,10 +381,13 @@ class MainActivity : AudioServiceActivity() {
             val semua = proses.inputStream.bufferedReader().readLines()
             proses.destroy()
             val kunci = Regex(
-                "audioservice|MediaSession|Notification|Foreground|AndroidRuntime|FATAL|mullmusic|ActivityManager|ExoPlayer|just_audio|flutter",
+                "System\\.err|audioservice|MediaSession|Notification|Foreground|AndroidRuntime|FATAL|ActivityManager|ExoPlayer|just_audio|flutter|Exception",
                 RegexOption.IGNORE_CASE,
             )
-            val pilih = semua.filter { kunci.containsMatchIn(it) || it.contains(" E/") }.takeLast(500)
+            // Buang kebisingan (audit SELinux dari python/ffmpeg, daftar APK) yang
+            // dulu memenuhi log sampai exception aslinya nggak kebagian tempat.
+            val bising = Regex("avc:|ApkAssets|libpython|libqjs|libffmpeg|libffprobe|W/uname|W/file ")
+            val pilih = semua.filter { !bising.containsMatchIn(it) && (kunci.containsMatchIn(it) || it.contains(" E/")) }.takeLast(400)
             mapOf("log" to pilih.joinToString("\n").takeLast(100_000))
         }
         "appInfo" -> {
