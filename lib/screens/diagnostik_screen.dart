@@ -34,7 +34,7 @@ class _DiagnostikScreenState extends State<DiagnostikScreen> {
   Future<void> _muat() async {
     try {
       final d = await YtDlp.diagNotifikasi();
-      _sampul = MullAudioHandler.instance.mediaItem.value?.artUri?.toString() ?? '-';
+      _sampul = await MullAudioHandler.instance.infoSampul();
       _log = await LogService.instance.baca(maks: 40000);
       if (mounted) {
         setState(() {

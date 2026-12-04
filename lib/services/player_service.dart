@@ -208,14 +208,31 @@ class MullAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  void _kirimItem(Track t, String alasan, {Duration? durasi}) {
-    final dasar = _item(t);
-    final item = durasi == null ? dasar : dasar.copyWith(duration: durasi);
-    mediaItem.add(item);
-    LogService.instance.catat(
-      'item',
-      '$alasan id=${item.id} artUri=${item.artUri} durasi=${item.duration}',
-    );
+  /// Kirim lagu ke sesi media (notifikasi, layar kunci) dan catat apa yang
+  /// dikirim, terutama alamat sampulnya.
+  void _kirimItem(Track t, String sebab, {Duration? durasi}) {
+    final item = _item(t);
+    LogService.instance.catat('item', '$sebab id=${t.id} "${t.title}" sampul=${_ringkasUri(item.artUri)}');
+    mediaItem.add(durasi == null ? item : item.copyWith(duration: durasi));
+  }
+
+  static String _ringkasUri(Uri? u) {
+    if (u == null) return 'TIDAK ADA';
+    final p = u.path.length > 34 ? '...${u.path.substring(u.path.length - 34)}' : u.path;
+    return '${u.scheme}://${u.host}$p';
+  }
+
+  /// Keadaan sampul lagu yang sedang tampil, buat layar Diagnostik.
+  Future<String> infoSampul() async {
+    final item = mediaItem.value;
+    if (item == null) return 'tidak ada lagu';
+    final uri = item.artUri;
+    final b = StringBuffer('artUri=${_ringkasUri(uri)}');
+    if (uri != null && uri.scheme == 'file') {
+      final f = File.fromUri(uri);
+      b.write(' berkas=${await f.exists() ? '${await f.length()} byte' : 'TIDAK ADA'}');
+    }
+    return b.toString();
   }
 
   /// Sampul awal: yang sudah ada di lagunya (alamat gambar atau content://),
